@@ -1,0 +1,517 @@
+<!DOCTYPE html>
+<html lang="cs">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>Chameleon Ultra – Auto-Emulace</title>
+  <style>
+    body {
+      font-family: -apple-system, BlinkMacSystemFont, sans-serif;
+      background-color: #121212;
+      color: #ffffff;
+      margin: 0;
+      padding: 16px;
+    }
+    h2 { margin-top: 0; font-size: 20px; }
+    label { display: block; margin-bottom: 6px; font-size: 14px; color: #aaa; }
+    .panel {
+      background: #1c1c1e;
+      border: 1px solid #333;
+      border-radius: 10px;
+      padding: 12px;
+      margin-bottom: 14px;
+    }
+    .panel-title {
+      font-size: 12px;
+      font-weight: bold;
+      color: #8e8e93;
+      text-transform: uppercase;
+      margin-bottom: 8px;
+      letter-spacing: 0.5px;
+    }
+    textarea {
+      width: 100%;
+      height: 140px;
+      background: #121212;
+      color: #00ff88;
+      border: 1px solid #333;
+      border-radius: 8px;
+      padding: 10px;
+      font-family: monospace;
+      font-size: 14px;
+      box-sizing: border-box;
+    }
+    .row {
+      display: flex;
+      gap: 10px;
+      margin: 10px 0;
+      align-items: center;
+      flex-wrap: wrap;
+    }
+    select, input[type="number"] {
+      padding: 10px;
+      border-radius: 8px;
+      border: 1px solid #333;
+      background: #121212;
+      color: #fff;
+      font-size: 15px;
+    }
+    select { flex: 1; min-width: 180px; }
+    input[type="number"] { width: 85px; }
+    .radio-group {
+      display: flex;
+      flex-direction: column;
+      gap: 8px;
+    }
+    .radio-option {
+      display: flex;
+      align-items: center;
+      gap: 8px;
+      font-size: 15px;
+      color: #fff;
+      cursor: pointer;
+    }
+    input[type="radio"] {
+      width: 18px;
+      height: 18px;
+      accent-color: #007aff;
+    }
+    button {
+      padding: 14px;
+      font-size: 16px;
+      font-weight: bold;
+      border: none;
+      border-radius: 8px;
+      cursor: pointer;
+    }
+    button:disabled { opacity: 0.4; cursor: not-allowed; }
+    #startBtn { background-color: #007aff; color: white; flex: 1; }
+    #stopBtn { background-color: #ff3b30; color: white; display: none; flex: 1; }
+    #resetHistoryBtn {
+      background-color: #2c2c2e;
+      color: #ff9f0a;
+      font-size: 13px;
+      padding: 8px 12px;
+    }
+    .stats {
+      font-size: 13px;
+      color: #30d158;
+      font-family: monospace;
+    }
+    #log {
+      margin-top: 14px;
+      background: #1e1e1e;
+      border: 1px solid #333;
+      border-radius: 8px;
+      padding: 10px;
+      height: 200px;
+      overflow-y: auto;
+      font-family: monospace;
+      font-size: 13px;
+      white-space: pre-wrap;
+    }
+  </style>
+</head>
+<body>
+
+  <h2>Chameleon Ultra – Auto Emulace</h2>
+
+  <div class="panel">
+    <div class="panel-title">Režim provozu</div>
+    <div class="radio-group">
+      <label class="radio-option">
+        <input type="radio" name="mode" value="random" checked>
+        <span><b>Náhodné generování za běhu</b> (zvolený typ karty)</span>
+      </label>
+      <label class="radio-option">
+        <input type="radio" name="mode" value="list">
+        <span><b>Přehrát zadaný seznam</b> (z textového pole níže)</span>
+      </label>
+    </div>
+  </div>
+
+  <!-- Nastavení pro živý generátor -->
+  <div class="panel" id="liveSettingsPanel">
+    <div class="panel-title">Zvolte typ karty</div>
+    <div class="row" style="margin-top:0;">
+      <select id="cardTypeSelect">
+        <option value="mf1k">MIFARE Classic 1K (4B UID | ATQA 0400 | SAK 08)</option>
+        <option value="mf4k">MIFARE Classic 4K (4B UID | ATQA 0200 | SAK 18)</option>
+        <option value="ntag215">NTAG215 / Ultralight (7B UID | ATQA 4400 | SAK 00)</option>
+      </select>
+    </div>
+    <div class="row" style="margin-bottom:0; justify-content: space-between;">
+      <span class="stats" id="uniqueStats">Uložených UID v historii: 0 / 5000</span>
+      <button id="resetHistoryBtn" type="button">Vynulovat historii</button>
+    </div>
+  </div>
+
+  <!-- Pole jen pro ruční seznam -->
+  <div id="listPanel" style="display:none;">
+    <label for="cardList">Seznam karet (<b>UID, ATQA, SAK</b>):</label>
+    <textarea id="cardList" placeholder="11223344, 0400, 08"></textarea>
+  </div>
+
+  <div class="row">
+    <label for="delayInput" style="margin:0;">Pauza (ms):</label>
+    <input type="number" id="delayInput" value="1000" step="100" min="100">
+  </div>
+
+  <div class="row">
+    <button id="startBtn">Připojit a spustit</button>
+    <button id="stopBtn">Zastavit a obnovit slot</button>
+  </div>
+
+  <div id="log">Připraveno. Zvolte typ karty a klepněte na Připojit a spustit.</div>
+
+  <script type="module">
+    const CDN_BASE = 'https://' + 'cdn.jsdelivr.net/npm/chameleon-ultra.js@0.4.15';
+
+    const logEl = document.getElementById('log');
+    const startBtn = document.getElementById('startBtn');
+    const stopBtn = document.getElementById('stopBtn');
+    const resetHistoryBtn = document.getElementById('resetHistoryBtn');
+    const uniqueStatsEl = document.getElementById('uniqueStats');
+    const cardListEl = document.getElementById('cardList');
+    const delayInputEl = document.getElementById('delayInput');
+    const cardTypeSelect = document.getElementById('cardTypeSelect');
+
+    const liveSettingsPanel = document.getElementById('liveSettingsPanel');
+    const listPanel = document.getElementById('listPanel');
+
+    const STORAGE_CARDS_KEY = 'chameleon_saved_cards_v4';
+    const STORAGE_DELAY_KEY = 'chameleon_saved_delay_v4';
+    const STORAGE_HISTORY_KEY = 'chameleon_uid_history_v4';
+    const STORAGE_TYPE_KEY = 'chameleon_selected_type_v4';
+    const MAX_HISTORY_SIZE = 5000;
+    const MAX_LOG_LINES = 150;
+
+    const logLines = [];
+    function log(msg) {
+      logLines.push(msg);
+      if (logLines.length > MAX_LOG_LINES) logLines.shift();
+      logEl.textContent = logLines.join('\n');
+      logEl.scrollTop = logEl.scrollHeight;
+    }
+
+    function clearLog() {
+      logLines.length = 0;
+      logEl.textContent = '';
+    }
+
+    // Trvalá historie použitých UID (ochrana proti opakování)
+    let usedUids = new Set();
+    try {
+      const rawHist = JSON.parse(localStorage.getItem(STORAGE_HISTORY_KEY) || '[]');
+      if (Array.isArray(rawHist)) usedUids = new Set(rawHist.slice(-MAX_HISTORY_SIZE));
+    } catch (e) {}
+
+    function saveHistory() {
+      try {
+        localStorage.setItem(STORAGE_HISTORY_KEY, JSON.stringify(Array.from(usedUids)));
+      } catch (e) {}
+    }
+
+    function recordUsedUid(uid) {
+      if (usedUids.has(uid)) usedUids.delete(uid);
+      usedUids.add(uid);
+      if (usedUids.size > MAX_HISTORY_SIZE) {
+        usedUids.delete(usedUids.values().next().value);
+      }
+      updateHistoryStats();
+      saveHistory();
+    }
+
+    function updateHistoryStats() {
+      uniqueStatsEl.textContent = `Uložených UID v historii: ${usedUids.size} / ${MAX_HISTORY_SIZE}`;
+    }
+    updateHistoryStats();
+
+    resetHistoryBtn.onclick = () => {
+      if (resetHistoryBtn.disabled) return;
+      usedUids.clear();
+      saveHistory();
+      updateHistoryStats();
+      log('Historie použitých UID byla vynulována.');
+    };
+
+    function updateModeUI() {
+      const mode = document.querySelector('input[name="mode"]:checked').value;
+      liveSettingsPanel.style.display = mode === 'random' ? 'block' : 'none';
+      listPanel.style.display = mode === 'list' ? 'block' : 'none';
+    }
+
+    document.querySelectorAll('input[name="mode"]').forEach(r => r.addEventListener('change', updateModeUI));
+
+    // Načtení uložených hodnot
+    const savedCards = localStorage.getItem(STORAGE_CARDS_KEY);
+    cardListEl.value = savedCards || `11223344, 0400, 08\nAABBCCDD, 0200, 18\n04112233445566, 4400, 00`;
+    const savedDelay = localStorage.getItem(STORAGE_DELAY_KEY);
+    if (savedDelay !== null) delayInputEl.value = savedDelay;
+    const savedType = localStorage.getItem(STORAGE_TYPE_KEY);
+    if (savedType && document.querySelector(`#cardTypeSelect option[value="${savedType}"]`)) {
+      cardTypeSelect.value = savedType;
+    }
+
+    cardListEl.addEventListener('input', () => localStorage.setItem(STORAGE_CARDS_KEY, cardListEl.value));
+    delayInputEl.addEventListener('input', () => localStorage.setItem(STORAGE_DELAY_KEY, delayInputEl.value));
+    cardTypeSelect.addEventListener('change', () => localStorage.setItem(STORAGE_TYPE_KEY, cardTypeSelect.value));
+
+    const CARD_PROFILES = {
+      mf1k:    { name: 'MF 1K',   tagType: 1001, uidLen: 4, atqa: '0400', sak: '08' },
+      mf4k:    { name: 'MF 4K',   tagType: 1003, uidLen: 4, atqa: '0200', sak: '18' },
+      ntag215: { name: 'NTAG215', tagType: 1101, uidLen: 7, atqa: '4400', sak: '00' }
+    };
+
+    function resolveTagTypeFromParams(uidLen, atqa, sak) {
+      if (sak === '00' && atqa === '4400' && uidLen === 14) return 1101;
+      if (sak === '18' && atqa === '0200' && uidLen === 8)  return 1003;
+      if (sak === '08' && atqa === '0400' && uidLen === 8)  return 1001;
+      if (sak === '09' && atqa === '0400' && uidLen === 8)  return 1000;
+      return null;
+    }
+
+    function randomHexBytes(length) {
+      const bytes = new Uint8Array(length);
+      crypto.getRandomValues(bytes);
+      return Array.from(bytes, b => b.toString(16).padStart(2, '0')).join('').toUpperCase();
+    }
+
+    function validateCardObject(card) {
+      const hexRegex = /^[0-9A-F]+$/;
+      if (!card || typeof card.uid !== 'string' || typeof card.atqa !== 'string' || typeof card.sak !== 'string') {
+        return { valid: false, reason: 'Chybějící datové pole' };
+      }
+      if (!hexRegex.test(card.uid) || !hexRegex.test(card.atqa) || !hexRegex.test(card.sak)) {
+        return { valid: false, reason: 'Obsahuje neplatné (ne-hexadecimální) znaky' };
+      }
+      if (![8, 14].includes(card.uid.length)) {
+        return { valid: false, reason: `Nepodporovaná délka UID (${card.uid.length / 2} B; povoleno 4 B nebo 7 B)` };
+      }
+      if (card.atqa.length !== 4) {
+
+return { valid: false, reason: `Neplatná délka ATQA (${card.atqa.length} znaků)` };
+}
+if (card.sak.length !== 2) {
+return { valid: false, reason: `Neplatná délka SAK (${card.sak.length} znaků)` };
+}
+if (card.uid.length === 8 && (card.uid.startsWith('08') || card.uid.startsWith('88'))) {
+return { valid: false, reason: `Rezervovaný první bajt UID (${card.uid.slice(0, 2)})` };
+}
+const detectedTagType = resolveTagTypeFromParams(card.uid.length, card.atqa, card.sak);
+if (detectedTagType === null) {
+return { valid: false, reason: `Nekompatibilní kombinace UID(${card.uid.length / 2}B) + ATQA(${card.atqa}) + SAK(${card.sak})` };
+}
+return { valid: true, tagType: detectedTagType };
+}
+// Generuje náhodné, unikátní a validní UID pouze pro zvolený typ karty
+function generateRandomUniqueCandidate(typeKey) {
+const profile = CARD_PROFILES[typeKey];
+if (!profile) throw new Error('Neplatný typ karty.');
+let attempts = 0;
+while (attempts < 10000) {
+attempts++;
+let uid = '';
+if (profile.uidLen === 4) {
+let firstByte;
+do {
+firstByte = Math.floor(Math.random() * 256);
+} while (firstByte === 0x08 || firstByte === 0x88);
+uid = firstByte.toString(16).padStart(2, '0').toUpperCase() + randomHexBytes(3);
+} else {
+uid = '04' + randomHexBytes(6);
+}
+if (usedUids.has(uid)) continue;
+const candidate = { uid, atqa: profile.atqa, sak: profile.sak, tagType: profile.tagType };
+if (!validateCardObject(candidate).valid) continue;
+return candidate;
+}
+throw new Error('Nelze najít další unikátní UID (zkuste vynulovat historii).');
+}
+function parseAndValidateList(text) {
+const lines = text.split('\n');
+const cards = [];
+const errors = [];
+const localUids = new Set();
+lines.forEach((rawLine, index) => {
+const line = rawLine.trim();
+if (!line || line.startsWith('#')) return;
+const parts = line.split(/[,;\s]+/).filter(Boolean);
+if (parts.length < 3) {
+errors.push(`Řádek ${index + 1}: Chybí parametry (vyžadováno UID, ATQA, SAK).`);
+return;
+}
+const card = {
+uid: parts[0].toUpperCase(),
+atqa: parts[1].toUpperCase(),
+sak: parts[2].toUpperCase()
+};
+const check = validateCardObject(card);
+if (!check.valid) {
+errors.push(`Řádek ${index + 1}: ${check.reason}`);
+return;
+}
+if (localUids.has(card.uid) || usedUids.has(card.uid)) {
+errors.push(`Řádek ${index + 1}: UID ${card.uid} již bylo použito nebo je v seznamu duplicitní.`);
+return;
+}
+localUids.add(card.uid);
+cards.push({ ...card, tagType: check.tagType });
+});
+return { cards, errors };
+}
+let abortController = null;
+let wakeLock = null;
+function sleep(ms, signal) {
+return new Promise((resolve, reject) => {
+if (signal?.aborted) return reject(new DOMException('Aborted', 'AbortError'));
+const onAbort = () => {
+clearTimeout(timer);
+reject(new DOMException('Aborted', 'AbortError'));
+};
+const timer = setTimeout(() => {
+signal?.removeEventListener('abort', onAbort);
+resolve();
+}, ms);
+signal?.addEventListener('abort', onAbort, { once: true });
+});
+}
+async function requestWakeLock() {
+try {
+if ('wakeLock' in navigator) wakeLock = await navigator.wakeLock.request('screen');
+} catch (e) {}
+}
+stopBtn.onclick = () => {
+if (abortController) {
+stopBtn.disabled = true;
+stopBtn.textContent = 'Ukončuji a obnovuji slot...';
+abortController.abort();
+}
+};
+startBtn.onclick = async () => {
+clearLog();
+const mode = document.querySelector('input[name="mode"]:checked').value;
+let staticCards = [];
+if (mode === 'list') {
+const { cards, errors } = parseAndValidateList(cardListEl.value);
+if (errors.length > 0) {
+log('Chyby v seznamu karet:');
+errors.forEach(err => log(' • ' + err));
+return;
+}
+if (cards.length === 0) {
+log('Chyba: Seznam karet je prázdný (nebo všechna UID už jsou v historii).');
+return;
+}
+staticCards = cards;
+}
+const delay = Math.max(parseInt(delayInputEl.value, 10) || 1000, 100);
+abortController = new AbortController();
+const { signal } = abortController;
+startBtn.disabled = true;
+resetHistoryBtn.disabled = true;
+cardTypeSelect.disabled = true;
+stopBtn.style.display = 'block';
+stopBtn.disabled = false;
+stopBtn.textContent = 'Zastavit a obnovit slot';
+log('Načítám knihovnu chameleon-ultra.js...');
+await requestWakeLock();
+let ultra = null;
+let backupState = null;
+try {
+const { Buffer, ChameleonUltra, DeviceMode, Slot } = await import(`${CDN_BASE}/+esm`);
+const { default: WebbleAdapter } = await import(`${CDN_BASE}/dist/plugin/WebbleAdapter.mjs/+esm`);
+log('Hledám Chameleon Ultra přes Bluetooth...');
+ultra = new ChameleonUltra();
+ultra.emitter?.on('disconnected', (_, reason) => {
+log(`! Zařízení odpojeno${reason ? ': ' + reason : ''}`);
+abortController?.abort();
+});
+await ultra.use(new WebbleAdapter());
+log('Připojeno! Zálohuji původní stav slotu 1...');
+const origMode = await ultra.cmdGetDeviceMode();
+const origActiveSlot = await ultra.cmdSlotGetActive();
+await ultra.cmdSlotSetActive(Slot.SLOT_1);
+const slotsInfo = await ultra.cmdSlotGetInfo();
+const origSlot1Type = slotsInfo[Slot.SLOT_1]?.hfTagType;
+const origAntiColl = await ultra.cmdHf14aGetAntiCollData();
+backupState = { origMode, origActiveSlot, origSlot1Type, origAntiColl };
+await ultra.cmdChangeDeviceMode(DeviceMode.TAG);
+let currentTagType = origSlot1Type;
+const sendCard = async (c, label) => {
+if (currentTagType !== c.tagType) {
+await ultra.cmdSlotChangeTagType(Slot.SLOT_1, c.tagType);
+currentTagType = c.tagType;
+}
+await ultra.cmdHf14aSetAntiCollData({
+uid: Buffer.from(c.uid, 'hex'),
+atqa: Buffer.from(c.atqa, 'hex'),
+sak: Buffer.from(c.sak, 'hex'),
+});
+recordUsedUid(c.uid);
+log(`${label} UID: ${c.uid} | ATQA: ${c.atqa} | SAK: ${c.sak}`);
+};
+if (mode === 'random') {
+const selectedType = cardTypeSelect.value;
+const profile = CARD_PROFILES[selectedType];
+log(`Režim: ${profile.name} (pevný ATQA ${profile.atqa}, SAK ${profile.sak})`);
+let count = 0;
+while (!signal.aborted) {
+count++;
+const c = generateRandomUniqueCandidate(selectedType);
+await sendCard(c, `[#${count}]`);
+await sleep(delay, signal);
+}
+} else {
+for (let i = 0; i < staticCards.length; i++) {
+if (signal.aborted) break;
+await sendCard(staticCards[i], `[${i + 1}/${staticCards.length}]`);
+await sleep(delay, signal);
+}
+log('Hotovo! Všechny karty ze seznamu odvysílány.');
+}
+} catch (err) {
+if (err.name === 'AbortError') {
+log('--- Emulace zastavena uživatelem ---');
+} else {
+log('Chyba: ' + err.message);
+}
+} finally {
+if (ultra?.isConnected() && backupState) {
+try {
+const { Slot, DeviceMode } = await import(`${CDN_BASE}/+esm`);
+log('Obnovuji původní konfiguraci slotu 1...');
+if (backupState.origSlot1Type && backupState.origSlot1Type > 0) {
+await ultra.cmdSlotChangeTagType(Slot.SLOT_1, backupState.origSlot1Type);
+}
+if (backupState.origAntiColl) {
+await ultra.cmdHf14aSetAntiCollData({
+uid: backupState.origAntiColl.uid,
+atqa: backupState.origAntiColl.atqa,
+sak: backupState.origAntiColl.sak,
+ats: backupState.origAntiColl.ats
+});
+}
+await ultra.cmdSlotSetActive(backupState.origActiveSlot);
+await ultra.cmdChangeDeviceMode(
+backupState.origMode === DeviceMode.READER ? DeviceMode.READER : backupState.origMode
+);
+log('Původní stav zařízení obnoven.');
+} catch (restoreErr) {
+log('Varování: Nepodařilo se plně obnovit slot: ' + restoreErr.message);
+}
+}
+abortController = null;
+startBtn.disabled = false;
+resetHistoryBtn.disabled = false;
+cardTypeSelect.disabled = false;
+stopBtn.style.display = 'none';
+if (wakeLock) wakeLock.release().catch(() => {});
+if (ultra?.isConnected()) {
+await ultra.disconnect().catch(() => {});
+}
+}
+};
+  </script>
+</body>
+</html>
