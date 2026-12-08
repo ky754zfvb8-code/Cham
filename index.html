@@ -420,7 +420,7 @@ let ultra = null;
 let backupState = null;
 try {
 const { Buffer, ChameleonUltra, DeviceMode, Slot } = await import(`${CDN_BASE}/+esm`);
-const { default: WebbleAdapter } = await import(`${CDN_BASE}/dist/plugin/WebbleAdapter.mjs/+esm`);
+const { default: WebbleAdapter } = await import(`${CDN_BASE}/plugin/WebbleAdapter/+esm`);
 log('Hledám Chameleon Ultra přes Bluetooth...');
 ultra = new ChameleonUltra();
 ultra.emitter?.on('disconnected', (_, reason) => {
