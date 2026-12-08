@@ -362,6 +362,7 @@ return { cards, errors };
 }
 let abortController = null;
 let wakeLock = null;
+let connectedUltra = null;
 function sleep(ms, signal) {
 return new Promise((resolve, reject) => {
 if (signal?.aborted) return reject(new DOMException('Aborted', 'AbortError'));
@@ -421,13 +422,23 @@ let backupState = null;
 try {
 const { Buffer, ChameleonUltra, DeviceMode, Slot } = await import(`${CDN_BASE}/+esm`);
 const { default: WebbleAdapter } = await import(`${CDN_BASE}/plugin/WebbleAdapter/+esm`);
+if (connectedUltra?.isConnected()) {
+ultra = connectedUltra;
+log('Používám stávající Bluetooth spojení.');
+} else {
 log('Hledám Chameleon Ultra přes Bluetooth...');
 ultra = new ChameleonUltra();
-ultra.emitter?.on('disconnected', (_, reason) => {
+const instance = ultra;
+connectedUltra = instance;
+instance.emitter?.on('disconnected', (_, reason) => {
+if (connectedUltra !== instance) return;
+connectedUltra = null;
+startBtn.textContent = 'Připojit a spustit';
 log(`! Zařízení odpojeno${reason ? ': ' + reason : ''}`);
 abortController?.abort();
 });
-await ultra.use(new WebbleAdapter());
+await instance.use(new WebbleAdapter());
+}
 log('Připojeno! Zálohuji původní stav slotu 1...');
 const origMode = await ultra.cmdGetDeviceMode();
 const origActiveSlot = await ultra.cmdSlotGetActive();
@@ -507,8 +518,12 @@ resetHistoryBtn.disabled = false;
 cardTypeSelect.disabled = false;
 stopBtn.style.display = 'none';
 if (wakeLock) wakeLock.release().catch(() => {});
-if (ultra?.isConnected()) {
-await ultra.disconnect().catch(() => {});
+if (connectedUltra?.isConnected()) {
+startBtn.textContent = 'Spustit (Bluetooth připojeno)';
+log('Bluetooth spojení ponecháno aktivní.');
+} else {
+connectedUltra = null;
+startBtn.textContent = 'Připojit a spustit';
 }
 }
 };
